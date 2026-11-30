@@ -24,6 +24,7 @@ import { notifyOwner } from './messaging.js';
 import { log, normalizePhone, safeEqual } from './util.js';
 import { audit } from './db.js';
 import { handleLead, initWebhooks } from './webhooks.js';
+import { bootstrap } from './bootstrap.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const xml = (res, body) => res.type('text/xml').send(body);
@@ -144,7 +145,10 @@ export function startServer() {
   startCampaignEngine();
   setInterval(() => { try { recoverCalls(getProfile().calling.maxCallMinutes + 5); } catch (e) { log.error('recoverCalls', e); } }, 60000).unref();
   ensureMaintenance();
-  server.listen(config.port, () => log.info(`Agent vocal prêt sur le port ${config.port} — ${config.publicUrl || '(PUBLIC_URL non défini)'}`));
+  server.listen(config.port, '0.0.0.0', () => {
+    log.info(`Agent vocal prêt sur le port ${config.port} — ${config.publicUrl || '(PUBLIC_URL non défini)'}`);
+    bootstrap().then((r) => log.info(`Démarrage : ${JSON.stringify(r)}`));
+  });
   const shutdown = () => { log.info('Arrêt propre…'); server.close(); setTimeout(() => process.exit(0), 1500).unref(); };
   process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
   return server;

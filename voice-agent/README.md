@@ -51,6 +51,18 @@ Sans Google configuré, les rendez-vous sont gérés dans la base locale (sans d
 
 ---
 
+## 🌐 Mettre l'agent en ligne (URL publique permanente)
+
+L'agent doit tourner sur un serveur **toujours allumé** qui accepte les WebSockets (pas Vercel/Netlify). Le plus simple, **Render** (~7 $/mois, plan *Starter* + disque) :
+
+1. Poussez ce dépôt sur GitHub (déjà fait) → [render.com](https://render.com) → **New → Blueprint** → choisissez le dépôt et la branche.
+2. Render lit `render.yaml` et vous demande les valeurs : `OWNER_PHONE`, `OWNER_PIN`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `GEMINI_API_KEY` (`ADMIN_TOKEN` est généré : copiez-le depuis l'onglet *Environment*).
+3. À la fin du déploiement, votre URL est `https://agent-vocal-ia.onrender.com` : le tableau de bord est à cette adresse.
+4. **Rien d'autre à faire** : au démarrage, l'agent détecte son URL, **branche tout seul les webhooks Twilio** de votre numéro et **choisit un modèle Gemini Live disponible** si celui par défaut a été retiré. Le journal (onglet *Logs*) affiche `Démarrage : {…}`.
+5. Vérifiez : `npm run doctor` en local avec les mêmes clés (ou regardez les *Logs*), puis appelez votre numéro.
+
+Railway, Fly.io ou un VPS fonctionnent aussi (variables identiques ; l'URL est détectée via `RAILWAY_PUBLIC_DOMAIN` / `FLY_APP_NAME`, sinon définissez `PUBLIC_URL`). Mettez toujours `DB_PATH` sur un **volume persistant** (sans cela, CRM, historique et campagnes sont perdus à chaque redéploiement).
+
 ## 💬 Reprogrammer l'agent par message
 
 Par **SMS depuis votre mobile** (`OWNER_PHONE`, + `OWNER_PIN` en début de message si défini) ou dans l'onglet **Assistant** du tableau de bord.
@@ -124,7 +136,7 @@ Le transfert vers un humain existe pour **les autres entreprises** (`transfer.en
 
 ## ✅ Tests et état de validation
 
-`npm test` — **45 tests** : conversion audio, normalisation des numéros, import CSV/Excel, configuration versionnée, devis et validations, conformité, scheduler, calendrier (double réservation), campagnes (reprise, arrêt d'urgence), assistant propriétaire, webhooks signés, Stripe, post-appel, et **un pont complet** entre un faux client Twilio Media Streams et un faux serveur Gemini Live (interruption, outils, fin d'appel, transfert, reconnexion avec reprise de session).
+`npm test` — **49 tests** : conversion audio, normalisation des numéros, import CSV/Excel, configuration versionnée, devis et validations, conformité, scheduler, calendrier (double réservation), campagnes (reprise, arrêt d'urgence), assistant propriétaire, webhooks signés, Stripe, post-appel, et **un pont complet** entre un faux client Twilio Media Streams et un faux serveur Gemini Live (interruption, outils, fin d'appel, transfert, reconnexion avec reprise de session).
 
 **Ce qui n'a pas pu être validé ici** (aucune clé ni numéro dans l'environnement de développement) : un appel téléphonique réel, la qualité/latence de la voix Gemini, Google Calendar et Stripe contre leurs vrais services. Seul le point d'entrée Gemini Live a été sondé en réel (la connexion WebSocket aboutit jusqu'à l'authentification). Les noms de champs du *setup* Live ont été vérifiés contre le document de découverte officiel de l'API ; les noms de modèles évoluent, d'où `npm run doctor`.
 

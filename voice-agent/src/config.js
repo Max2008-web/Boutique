@@ -15,7 +15,7 @@ export const rootDir = root;
 
 export const config = {
   port: num(env.PORT, 8080),
-  publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),
+  publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || (env.RAILWAY_PUBLIC_DOMAIN ? `https://${env.RAILWAY_PUBLIC_DOMAIN}` : '') || (env.FLY_APP_NAME ? `https://${env.FLY_APP_NAME}.fly.dev` : '')).replace(/\/+$/, ''),
   adminToken: env.ADMIN_TOKEN || '',
   ownerPhone: normalizePhone(env.OWNER_PHONE || '') || '',
   ownerPin: env.OWNER_PIN || '',
