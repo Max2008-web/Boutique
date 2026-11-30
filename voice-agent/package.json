@@ -1,0 +1,21 @@
+{
+  "name": "voice-agent",
+  "version": "1.0.0",
+  "description": "Agent vocal IA autonome et reprogrammable par messages (Twilio + Gemini Live + Google Calendar)",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "setup": "node scripts/setup.js",
+    "doctor": "node --disable-warning=ExperimentalWarning scripts/doctor.js",
+    "configure-twilio": "node --disable-warning=ExperimentalWarning scripts/configure-twilio.js",
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "dev": "node --watch --disable-warning=ExperimentalWarning src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"tests/*.test.js\""
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

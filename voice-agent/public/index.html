@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Agent vocal IA — Tableau de bord</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#14181f;--mut:#667085;--bd:#e4e7ec;--ac:#2563eb;--ok:#15803d;--warn:#b45309;--ko:#b91c1c}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1218;--card:#181c25;--tx:#e8ebf0;--mut:#98a2b3;--bd:#2a303c;--ac:#6ea0ff;--ok:#4ade80;--warn:#fbbf24;--ko:#f87171}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--bd);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+h1{font-size:17px;margin:0}nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none;border:0;padding:8px 12px;border-radius:8px;color:var(--mut);cursor:pointer;font:inherit}nav button.on{background:var(--ac);color:#fff}
+main{max-width:1100px;margin:0 auto;padding:16px}.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:16px;overflow-x:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}.grid .card{margin:0}.kpi b{display:block;font-size:22px}.kpi span{color:var(--mut);font-size:13px}
+button.btn{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}button.btn.sec{background:transparent;color:var(--tx);border:1px solid var(--bd)}
+button.stop{background:var(--ko);color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:700;cursor:pointer;font-size:15px}
+input,textarea,select{width:100%;padding:9px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}textarea{min-height:90px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:top}th{color:var(--mut);font-weight:600}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--bd)}.ok{color:var(--ok)}.warn{color:var(--warn)}.ko{color:var(--ko)}
+.chat{height:46vh;overflow:auto;border:1px solid var(--bd);border-radius:10px;padding:10px;background:var(--bg);margin-bottom:10px}.msg{margin:6px 0;padding:8px 12px;border-radius:12px;max-width:85%;white-space:pre-wrap}.me{background:var(--ac);color:#fff;margin-left:auto}.bot{background:var(--card);border:1px solid var(--bd)}
+pre{white-space:pre-wrap;word-break:break-word;font-size:13px;background:var(--bg);padding:10px;border-radius:8px;max-height:50vh;overflow:auto}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:0 0 auto}.row input{flex:1 1 200px}
+#login{max-width:380px;margin:12vh auto}.banner{background:var(--ko);color:#fff;padding:10px 16px;text-align:center;font-weight:600}
+.hint{color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<div id="login" class="card" hidden>
+  <h1>Agent vocal IA</h1><p class="hint">Entrez votre ADMIN_TOKEN (fichier .env).</p>
+  <input id="tok" type="password" placeholder="ADMIN_TOKEN" autocomplete="current-password">
+  <p><button class="btn" id="go">Se connecter</button> <span id="lerr" class="ko"></span></p>
+</div>
+<div id="app" hidden>
+  <div id="stopbanner" class="banner" hidden>🛑 ARRÊT D’URGENCE ACTIF — aucun appel ni SMS sortant. <button class="btn sec" style="color:#fff;border-color:#fff" id="resumeBtn">Reprendre</button></div>
+  <header>
+    <h1>📞 Agent vocal IA</h1>
+    <nav id="nav"></nav>
+    <button class="stop" id="stopBtn">🛑 ARRÊT D’URGENCE</button>
+  </header>
+  <main id="view"></main>
+</div>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let TOKEN = '', TAB = 'home', timer;
+try { TOKEN = sessionStorage.getItem('tok') || ''; } catch { /* stockage indisponible */ }
+async function api(path, opts = {}) {
+  const headers = { authorization: 'Bearer ' + TOKEN, ...(typeof opts.body === 'string' ? { 'content-type': 'application/json' } : {}), ...(opts.headers || {}) };
+  const r = await fetch('/api' + path, { ...opts, headers });
+  if (r.status === 401) { try { sessionStorage.removeItem('tok'); } catch {} $('#app').hidden = true; $('#login').hidden = false; throw new Error('Session expirée'); }
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
+}
+const post = (p, b) => api(p, { method: 'POST', body: JSON.stringify(b || {}) });
+const fmt = (d) => d ? new Date(d).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+const TABS = { home: 'Accueil', chat: 'Assistant', campaigns: 'Campagnes', contacts: 'Contacts', calls: 'Appels', appts: 'RDV & devis', config: 'Configuration', log: 'Journal' };
+$('#nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}">${v}</button>`).join('');
+$('#nav').onclick = (e) => { if (e.target.dataset.t) show(e.target.dataset.t); };
+$('#go').onclick = async () => { TOKEN = $('#tok').value.trim(); try { await api('/status'); try { sessionStorage.setItem('tok', TOKEN); } catch {} boot(); } catch { $('#lerr').textContent = 'Jeton invalide'; } };
+$('#tok').onkeydown = (e) => e.key === 'Enter' && $('#go').click();
+$('#stopBtn').onclick = async () => { if (!confirm('Raccrocher tous les appels et bloquer tout appel/SMS sortant ?')) return; await post('/emergency-stop'); show(TAB); };
+$('#resumeBtn').onclick = async () => { await post('/resume'); show(TAB); };
+
+async function show(tab) {
+  TAB = tab; clearInterval(timer);
+  document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
+  try {
+    const st = await api('/status'); $('#stopbanner').hidden = !st.arret_urgence;
+    await VIEWS[tab](st);
+    if (tab === 'home' || tab === 'calls') timer = setInterval(() => show(tab), 10000);
+  } catch (e) { $('#view').innerHTML = `<div class="card ko">${esc(e.message)}</div>`; }
+}
+
+const VIEWS = {
+  async home(st) {
+    const miss = st.missing.length ? `<div class="card warn">⚠️ Configuration incomplète : ${st.missing.map(esc).join(', ')} — lancez <code>npm run doctor</code>.</div>` : '';
+    const ints = st.integrations; const yn = (v) => v ? '<span class="ok">✔</span>' : '<span class="ko">✖</span>';
+    const appr = st.validations_en_attente.map((a) => `<div class="row"><div style="flex:1"><b>#${a.id}</b> ${esc(a.resume)}</div><button class="btn" data-ans="${a.id}" data-v="1">Oui</button><button class="btn sec" data-ans="${a.id}" data-v="0">Non</button></div>`).join('') || '<span class="hint">Aucune validation en attente.</span>';
+    $('#view').innerHTML = `${miss}
+    <div class="grid" style="margin-bottom:16px">
+      <div class="card kpi"><b>${st.appels_en_cours}</b><span>appels en cours</span></div>
+      <div class="card kpi"><b>${st.depenses.today} € / ${st.depenses.dailyCap} €</b><span>dépenses du jour (estimées)</span></div>
+      <div class="card kpi"><b>${st.depenses.month} € / ${st.depenses.monthlyCap} €</b><span>dépenses du mois</span></div>
+      <div class="card kpi"><b>${st.contacts}</b><span>contacts CRM</span></div>
+    </div>
+    <div class="card"><h3 style="margin-top:0">Validations écrites en attente</h3>${appr}</div>
+    <div class="card"><h3 style="margin-top:0">Campagnes actives</h3>${st.campagnes.map((c) => `<div>#${c.id} <b>${esc(c.name)}</b> <span class="tag">${esc(c.status)}</span> — ${c.done}/${c.total} traités, ${c.pending} en file</div>`).join('') || '<span class="hint">Aucune. Dites à l’assistant : « Appelle cette liste… ».</span>'}</div>
+    <div class="card"><h3 style="margin-top:0">Intégrations</h3><div class="row">Twilio ${yn(ints.twilio)} · Gemini ${yn(ints.gemini)} · Agenda : <span class="tag">${esc(ints.calendar)}</span> · Stripe ${yn(ints.stripe)} · Propriétaire ${yn(ints.ownerPhone)}</div><p class="hint">URL publique : ${esc(st.publicUrl)} · Horaires d’appel : ${esc(st.compliance.callingHours.tz)} · ${esc(st.maintenant)}</p></div>`;
+    document.querySelectorAll('[data-ans]').forEach((b) => b.onclick = () => ans(+b.dataset.ans, b.dataset.v === '1'));
+  },
+  async chat() {
+    $('#view').innerHTML = `<div class="card"><h3 style="margin-top:0">Programmez l’agent par message</h3>
+    <div class="chat" id="chat"><div class="msg bot">Bonjour ! Dites-moi quoi faire, par exemple :\n• « Présente mon offre de création de sites à 750 € avec 10 % de remise max »\n• « Appelle cette liste : … »\n• « Active le transfert vers un professionnel »\n• « Annule la dernière modification »</div></div>
+    <div class="row"><textarea id="m" placeholder="Votre instruction… (Ctrl+Entrée pour envoyer)" style="flex:1 1 300px;min-height:60px"></textarea><button class="btn" id="send">Envoyer</button></div>
+    <p class="row"><label class="btn sec" style="cursor:pointer">📎 Envoyer un fichier CSV / Excel<input id="file" type="file" accept=".csv,.xlsx" hidden></label><span class="hint">puis écrivez « lance une campagne avec le fichier envoyé… »</span></p></div>`;
+    const add = (c, t) => { const d = document.createElement('div'); d.className = 'msg ' + c; d.textContent = t; $('#chat').append(d); $('#chat').scrollTop = 1e9; return d; };
+    const send = async () => { const t = $('#m').value.trim(); if (!t) return; $('#m').value = ''; add('me', t); const w = add('bot', '…'); try { w.textContent = (await post('/chat', { message: t })).reply; } catch (e) { w.textContent = '⚠️ ' + e.message; } };
+    $('#send').onclick = send; $('#m').onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(); };
+    $('#file').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; add('me', '📎 ' + f.name); try { const r = await api('/import?filename=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: f }); add('bot', `${r.detected} contacts détectés dans ${f.name}. ${r.note || ''}`); } catch (x) { add('bot', '⚠️ ' + x.message); } };
+  },
+  async campaigns() {
+    const cs = await api('/campaigns');
+    $('#view').innerHTML = `<div class="card"><table><tr><th>#</th><th>Nom</th><th>Statut</th><th>Avancement</th><th>Résultats</th><th></th></tr>${cs.map((c) => `<tr><td>${c.id}</td><td>${esc(c.name)}<div class="hint">${esc((c.instructions || '').slice(0, 90))}</div></td><td><span class="tag">${esc(c.status)}</span> ${c.start_at && c.status === 'scheduled' ? fmt(c.start_at) : ''}</td><td>${c.progress.done}/${c.progress.total} · ${c.progress.pending} en file</td><td>${Object.entries(c.progress.outcomes).map(([k, v]) => `${esc(k)}:${v}`).join(' ')}</td><td class="row">${['start', 'pause', 'resume', 'stop'].map((a) => `<button class="btn sec" title="${a}" data-camp="${c.id}" data-a="${a}">${{ start: '▶', pause: '⏸', resume: '⏯', stop: '⏹' }[a]}</button>`).join('')}</td></tr>`).join('') || '<tr><td colspan=6 class="hint">Aucune campagne.</td></tr>'}</table></div>`;
+    document.querySelectorAll('[data-camp]').forEach((b) => b.onclick = async () => { await post(`/campaigns/${b.dataset.camp}/${b.dataset.a}`); show(TAB); });
+  },
+  async contacts() {
+    $('#view').innerHTML = `<div class="card"><div class="row"><input id="q" placeholder="Rechercher nom, entreprise, téléphone…"><select id="st" style="width:auto"><option value="">Tous statuts</option>${['new', 'contacted', 'interested', 'appointment', 'quote_sent', 'won', 'lost', 'not_interested', 'dnc'].map((s) => `<option>${s}</option>`).join('')}</select></div><div id="tb"></div></div>`;
+    const load = async () => {
+      const rows = await api(`/contacts?q=${encodeURIComponent($('#q').value)}&status=${encodeURIComponent($('#st').value)}`);
+      $('#tb').innerHTML = `<table><tr><th>Nom</th><th>Entreprise</th><th>Téléphone</th><th>Statut</th><th>Besoins</th><th>SMS</th><th></th></tr>${rows.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.company)}</td><td>${esc(c.phone)}</td><td><span class="tag">${c.dnc ? '🚫 refus' : esc(c.status)}</span></td><td>${esc(c.needs)}</td><td>${c.consent_sms ? '✔' : ''}</td><td><button class="btn sec" data-c="${c.id}">Fiche</button></td></tr>`).join('')}</table>`;
+      document.querySelectorAll('[data-c]').forEach((b) => b.onclick = () => contact(+b.dataset.c));
+    };
+    $('#q').oninput = load; $('#st').onchange = load; load();
+  },
+  async calls() {
+    const rows = await api('/calls');
+    $('#view').innerHTML = `<div class="card"><table><tr><th>#</th><th>Date</th><th>Sens</th><th>Contact</th><th>Durée</th><th>Issue</th><th>Résumé</th></tr>${rows.map((c) => `<tr style="cursor:pointer" data-call="${c.id}"><td>${c.id}</td><td>${fmt(c.created_at)}</td><td>${c.direction === 'inbound' ? '⬇ entrant' : '⬆ sortant'}</td><td>${esc(c.name || '')} ${esc(c.company || '')}<div class="hint">${esc(c.phone)}</div></td><td>${c.duration_s}s</td><td><span class="tag">${esc(c.outcome || c.status)}</span></td><td>${esc((c.summary || '').slice(0, 140))}</td></tr>`).join('')}</table></div><div id="detail"></div>`;
+    document.querySelectorAll('[data-call]').forEach((r) => r.onclick = () => callDetail(+r.dataset.call));
+  },
+  async appts() {
+    const [a, q] = await Promise.all([api('/appointments'), api('/quotes')]);
+    $('#view').innerHTML = `<div class="card"><h3 style="margin-top:0">Rendez-vous</h3><table><tr><th>Quand</th><th>Client</th><th>Statut</th><th>Agenda</th></tr>${a.map((x) => `<tr><td>${fmt(x.start_at)}</td><td>${esc(x.name || '')} ${esc(x.company || '')} <span class="hint">${esc(x.phone)}</span></td><td>${esc(x.status)}</td><td>${esc(x.provider)}</td></tr>`).join('')}</table></div>
+    <div class="card"><h3 style="margin-top:0">Devis</h3><table><tr><th>#</th><th>Client</th><th>Total</th><th>Statut</th><th></th></tr>${q.map((x) => `<tr><td>${x.id}</td><td>${esc(x.name || '')} ${esc(x.company || '')}</td><td>${x.total} ${esc(x.currency)}${x.discount_pct ? ` (−${x.discount_pct}%)` : ''}</td><td><span class="tag">${x.status === 'paid' ? '✔ payé' : esc(x.status)}</span></td><td><a href="${esc(x.link)}" target="_blank" rel="noopener">voir</a> ${x.status !== 'paid' ? `<button class="btn sec" data-paid="${x.id}">Marquer payé</button>` : ''}</td></tr>`).join('')}</table></div>`;
+    document.querySelectorAll('[data-paid]').forEach((b) => b.onclick = async () => { if (confirm('Confirmer la réception du paiement ?')) { await post(`/quotes/${b.dataset.paid}/paid`); show(TAB); } });
+  },
+  async config() {
+    const [cfg, hist, kn] = await Promise.all([api('/config'), api('/config/history'), api('/knowledge')]);
+    $('#view').innerHTML = `<div class="card"><h3 style="margin-top:0">Historique des modifications (réversible)</h3><table><tr><th>Version</th><th>Date</th><th>Auteur</th><th>Résumé</th><th></th></tr>${hist.map((h) => `<tr><td>${h.id} ${h.active ? '<span class="tag ok">active</span>' : ''}</td><td>${fmt(h.created_at)}</td><td>${esc(h.author)}</td><td>${esc(h.summary)}</td><td>${h.active ? '' : `<button class="btn sec" data-restore="${h.id}">Restaurer</button>`}</td></tr>`).join('')}</table></div>
+    <div class="card"><h3 style="margin-top:0">Base de connaissances</h3>${kn.map((k) => `<div class="row"><b>${esc(k.title)}</b><span class="hint" style="flex:1">${esc(k.content.slice(0, 140))}</span><button class="btn sec" data-delk="${k.id}">✕</button></div>`).join('') || '<p class="hint">Vide. Ajoutez ce que l’agent doit savoir (services, délais, FAQ…).</p>'}
+    <div class="row"><input id="kt" placeholder="Titre"><input id="kc" placeholder="Contenu" style="flex:3 1 300px"><button class="btn" id="addk">Ajouter</button></div></div>
+    <div class="card"><h3 style="margin-top:0">Configuration active</h3><pre>${esc(JSON.stringify(cfg, null, 2))}</pre><p class="hint">Pour modifier : écrivez simplement à l’assistant (onglet Assistant ou SMS).</p></div>`;
+    document.querySelectorAll('[data-restore]').forEach((b) => b.onclick = async () => { if (confirm('Restaurer la version ' + b.dataset.restore + ' ?')) { await post('/config/restore', { id: +b.dataset.restore }); show(TAB); } });
+    document.querySelectorAll('[data-delk]').forEach((b) => b.onclick = async () => { await api('/knowledge/' + b.dataset.delk, { method: 'DELETE' }); show(TAB); });
+    $('#addk').onclick = async () => { if (!$('#kt').value || !$('#kc').value) return; await post('/knowledge', { title: $('#kt').value, content: $('#kc').value }); show(TAB); };
+  },
+  async log() {
+    const [au, sp] = await Promise.all([api('/audit'), api('/spend')]);
+    $('#view').innerHTML = `<div class="card"><h3 style="margin-top:0">Dépenses récentes</h3><table><tr><th>Date</th><th>Type</th><th>Montant</th></tr>${sp.recent.map((s) => `<tr><td>${fmt(s.ts)}</td><td>${esc(s.kind)}</td><td>${(+s.amount).toFixed(3)} €</td></tr>`).join('')}</table></div><div class="card"><h3 style="margin-top:0">Journal d’audit</h3><table>${au.map((a) => `<tr><td>${fmt(a.ts)}</td><td>${esc(a.actor)}</td><td>${esc(a.action)}</td><td class="hint">${esc((a.detail || '').slice(0, 160))}</td></tr>`).join('')}</table></div>`;
+  },
+};
+async function ans(id, approve) { const note = approve ? '' : (prompt('Message à transmettre au client (facultatif) :') || ''); await post('/approvals/' + id, { approve, note }); show(TAB); }
+async function callDetail(id) {
+  const c = await api('/calls/' + id);
+  $('#detail').innerHTML = `<div class="card"><h3 style="margin-top:0">Appel #${c.id} — ${esc(c.outcome || '')}</h3><p>${esc(c.summary || '')}</p>${c.report ? `<p class="hint">Besoins : ${esc(c.report.needs)} · Budget : ${esc(c.report.budget)} · Suite : ${esc(c.report.next_steps)}</p>` : ''}<pre>${(c.transcript || []).map((t) => (t.role === 'agent' ? '🤖 ' : '👤 ') + esc(t.text)).join('\n')}</pre></div>`;
+  $('#detail').scrollIntoView();
+}
+async function contact(id) {
+  const c = await api('/contacts/' + id); const k = c.contact;
+  alert(`${k.name || ''} — ${k.company || ''}\n${k.phone} ${k.email || ''}\nStatut : ${k.status}\nBesoins : ${k.needs || ''}\nBudget : ${k.budget || ''}\n\nMémoire :\n${c.memories.map((m) => '• ' + m.content).join('\n')}`);
+}
+function boot() { $('#login').hidden = true; $('#app').hidden = false; show('home'); }
+if (TOKEN) api('/status').then(boot).catch(() => { $('#login').hidden = false; }); else $('#login').hidden = false;
+</script>
+</body>
+</html>
